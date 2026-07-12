@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SnapPocket</title>
+
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        :root {
+            --primary: #3b82f6;
+            --primary-soft: rgba(59, 130, 246, 0.15);
+            --primary-glow: rgba(59, 130, 246, 0.25);
+            --surface: rgba(255, 255, 255, 0.04);
+            --surface-hover: rgba(255, 255, 255, 0.08);
+            --border: rgba(255, 255, 255, 0.08);
+            --border-focus: rgba(255, 255, 255, 0.16);
+            --text: #f8fafc;
+            --text-muted: rgba(255, 255, 255, 0.5);
+        }
+
+        body {
+            background: #0c0c0f;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+            color: var(--text);
+            overflow: hidden;
+            position: relative;
+            padding: 20px;
+        }
+
+        /* Subtle ambient glow */
+        .ambient {
+            position: fixed;
+            width: 600px;
+            height: 600px;
+            border-radius: 50%;
+            filter: blur(120px);
+            opacity: 0.4;
+            pointer-events: none;
+            animation: drift 15s ease-in-out infinite;
+        }
+
+        .ambient-1 {
+            background: var(--primary-glow);
+            top: -300px;
+            right: -200px;
+        }
+
+        .ambient-2 {
+            background: rgba(99, 102, 241, 0.15);
+            bottom: -300px;
+            left: -200px;
+            animation-delay: -7s;
+        }
+
+        @keyframes drift {
+            0%, 100% { transform: translate(0, 0); }
+            50% { transform: translate(40px, -40px); }
+        }
+
+        /* Container (웹캠 영역 확장을 위해 최대 너비 840px로 수정) */
+        .container {
+            background: var(--surface);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid var(--border);
+            border-radius: 24px;
+            padding: 40px;
+            width: 100%;
+            max-width: 840px;
+            position: relative;
+            z-index: 1;
+            animation: enter 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+            display: flex;
+            flex-direction: column;
+        }
+
+        @keyframes enter {
+            from {
+                opacity: 0;
+                transform: translateY(24px);
+            }
+        }
+
+        /* Logo */
+        .logo-section {
+            text-align: center;
+            margin-bottom: 28px;
+        }
+
+        .logo-mark {
+            width: 56px;
+            height: 56px;
+            background: linear-gradient(135deg, var(--primary), #6366f1);
+            border-radius: 16px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 12px;
+            position: relative;
+        }
+
+        .logo-mark svg {
+            width: 28px;
+            height: 28px;
+            color: white;
+        }
+
+        h2 {
+            font-size: 28px;
+            font-weight: 600;
+            letter-spacing: -0.5px;
+        }
+
+        /* Video (컨테이너가 커짐에 따라 자연스럽게 대형화) */
+        .video-container {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 16 / 9;
+            background: #000;
+            border-radius: 16px;
+            overflow: hidden;
+            margin-bottom: 28px;
+            border: 1px solid var(--border);
+        }
+
+        .video-frame {
+            position: absolute;
+            inset: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            pointer-events: none;
+        }
+
+        .video-corner {
+            position: absolute;
+            width: 16px;
+            height: 16px;
+            border-color: var(--primary);
+            border-style: solid;
+            border-width: 0;
+            opacity: 0.6;
+        }
+
+        .video-corner.tl { top: 8px; left: 8px; border-top-width: 2px; border-left-width: 2px; border-radius: 4px 0 0 0; }
+        .video-corner.br { bottom: 8px; right: 8px; border-bottom-width: 2px; border-right-width: 2px; border-radius: 0 0 4px 0; }
+
+        #video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+            will-change: transform;
+            backface-visibility: hidden;
+        }
+
+        /* Buttons */
+        .btn {
+            width: 100%;
+            padding: 16px 24px;
+            background: var(--primary);
+            border: none;
+            color: white;
+            font-size: 15px;
+            font-weight: 600;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        /* 촬영하기 버튼이 너무 가로로 늘어지지 않도록 너비 제한 및 중앙 정렬 */
+        #captureBtn {
+            max-width: 320px;
+            margin: 0 auto;
+        }
+
+        .btn:hover:not(:disabled) {
+            background: #2563eb;
+            transform: translateY(-1px);
+        }
+
+        .btn:active:not(:disabled) {
+            transform: translateY(0);
+        }
+
+        .btn:disabled {
+            background: rgba(255, 255, 255, 0.1);
+            color: var(--text-muted);
+            cursor: not-allowed;
+        }
+
+        .btn-secondary {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            color: var(--text);
+        }
+
+        .btn-secondary:hover:not(:disabled) {
+            background: var(--surface-hover);
+            border-color: var(--border-focus);
+        }
+
+        .btn svg {
+            width: 18px;
+            height: 18px;
+        }
+
+        #canvas { display: none; }
+
+        /* Modal Overlay */
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+
+        /* Preview Modal */
+        #previewModal {
+            background-color: #000;
+            background-position: center;
+            background-size: cover;
+            background-repeat: no-repeat;
+        }
+
+        .preview-backdrop {
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.75);
+            backdrop-filter: blur(40px);
+            -webkit-backdrop-filter: blur(40px);
+            z-index: 1;
+        }
+
+        .preview-content {
+            position: relative;
+            z-index: 2;
+            width: 90%;
+            max-width: 440px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            animation: modalEnter 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        @keyframes modalEnter {
+            from {
+                opacity: 0;
+                transform: translateY(32px) scale(0.96);
+            }
+        }
+
+        #capturedImgDisplay {
+            width: 100%;
+            border-radius: 16px;
+            box-shadow: 0 24px 48px rgba(0, 0, 0, 0.5);
+            border: 1px solid var(--border);
+        }
+
+        .info-text {
+            text-align: center;
+            font-size: 14px;
+            color: var(--text-muted);
+            line-height: 1.6;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 12px;
+        }
+
+        .btn-group .btn {
+            flex: 1;
+        }
+
+        /* Style Modal */
+        #styleModal {
+            background: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+        }
+
+        .style-content {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border-radius: 24px;
+            padding: 40px 32px;
+            width: 90%;
+            max-width: 380px;
+            animation: modalEnter 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .style-content h3 {
+            text-align: center;
+            margin-bottom: 28px;
+            font-size: 20px;
+            font-weight: 600;
+        }
+
+        /* Select */
+        .select-wrapper {
+            position: relative;
+            margin-bottom: 16px;
+        }
+
+        .select-wrapper:last-of-type {
+            margin-bottom: 24px;
+        }
+
+        select {
+            width: 100%;
+            padding: 14px 44px 14px 16px;
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid var(--border);
+            color: white;
+            font-size: 14px;
+            font-weight: 500;
+            appearance: none;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        select:hover {
+            border-color: var(--border-focus);
+            background: var(--surface-hover);
+        }
+
+        select:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px var(--primary-soft);
+        }
+
+        .select-wrapper::after {
+            content: '';
+            position: absolute;
+            right: 16px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 0;
+            height: 0;
+            border-left: 5px solid transparent;
+            border-right: 5px solid transparent;
+            border-top: 6px solid var(--text-muted);
+            pointer-events: none;
+        }
+
+        option {
+            background: #1a1a1f;
+            color: #fff;
+            padding: 12px;
+        }
+
+        /* Loading state */
+        #transformBtn.loading {
+            background: rgba(255, 255, 255, 0.1);
+            pointer-events: none;
+        }
+
+        .spinner {
+            width: 18px;
+            height: 18px;
+            border: 2px solid transparent;
+            border-top-color: currentColor;
+            border-radius: 50%;
+            animation: spin 0.7s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Countdown Overlay (화면이 커진 만큼 카운트다운 텍스트 크기 증가 및 밸런스 조정) */
+        .countdown-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.2); /* 가시성을 위해 살짝 음영 추가 */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transition: opacity 0.2s ease, visibility 0.2s ease;
+        }
+
+        .countdown-overlay.active {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        .countdown-number {
+            font-size: 180px;
+            font-weight: 700;
+            color: var(--text);
+            text-shadow: 0 0 60px var(--primary-glow);
+            animation: countdownPulse 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        @keyframes countdownPulse {
+            0% {
+                opacity: 0;
+                transform: scale(2);
+            }
+            30% {
+                opacity: 1;
+                transform: scale(1);
+            }
+            80% {
+                opacity: 1;
+                transform: scale(1);
+            }
+            100% {
+                opacity: 0;
+                transform: scale(0.8);
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="ambient ambient-1"></div>
+<div class="ambient ambient-2"></div>
+
+<div class="container">
+    <div class="logo-section">
+        <div class="logo-mark">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                <circle cx="8.5" cy="8.5" r="1.5"/>
+                <polyline points="21 15 16 10 5 21"/>
+            </svg>
+        </div>
+        <h2>SnapPocket</h2>
+    </div>
+    
+    <div class="video-container">
+        <video id="video" autoplay playsinline></video>
+        <div class="video-corner tl"></div>
+        <div class="video-corner br"></div>
+        
+        <div id="countdownOverlay" class="countdown-overlay">
+            <span id="countdownNumber" class="countdown-number"></span>
+        </div>
+    </div>
+    
+    <button id="captureBtn" class="btn" onclick="capture()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+            <circle cx="12" cy="13" r="4"/>
+        </svg>
+        촬영하기
+    </button>
+    <canvas id="canvas"></canvas>
+</div>
+
+<div id="previewModal" class="modal-overlay">
+    <div class="preview-backdrop"></div>
+    <div class="preview-content">
+        <img id="capturedImgDisplay" src="" alt="Captured Image">
+        <p class="info-text">이 사진으로 진행할까요?<br>코인기에 코인을 넣으면 버튼이 활성화됩니다.</p>
+        <div class="btn-group">
+            <button id="retakeBtn" class="btn btn-secondary" onclick="retakePhoto()">다시 찍기</button>
+            <button id="btnContinue" class="btn" onclick="goToStyleSelect()" disabled>계속 진행</button>
+        </div>      
+    </div>
+</div>
+
+<div id="styleModal" class="modal-overlay">
+    <div class="style-content">
+        <h3>스타일 및 성별 선택</h3>
+        
+        <div class="select-wrapper">
+            <select id="styleSelect" onchange="checkSelections()">
+                <option value="" selected disabled>적용할 스타일을 선택하세요</option>
+                <option value="none">변환하지 않기</option>
+                <option value="distortion_lens_filter">[필터] 볼록거울</option>
+                <option value="canny_filter">[필터] 윤곽선</option>
+                <option value="anime">[스타일] 애니메이션</option>
+                <option value="watercolor">[스타일] 수채화</option>
+                <option value="comic">[스타일] 코믹북</option>
+            </select>
+        </div>
+
+        <div class="select-wrapper">
+            <select id="genderSelect" onchange="checkSelections()">
+                <option value="" selected disabled>성별 또는 인원을 선택하세요</option>
+                <option value="male">남자 (Male)</option>
+                <option value="female">여자 (Female)</option>
+                <option value="mixed">혼성 (Mixed / Couple)</option>
+            </select>
+        </div>
+
+        <button id="transformBtn" class="btn" onclick="startTransform()" disabled>이미지 변환</button>
+    </div>
+</div>
+
+<script>
+const video = document.getElementById("video");
+let capturedDataURL = "";
+
+navigator.mediaDevices.getUserMedia({ 
+    video: { width: { ideal: 1920 }, height: { ideal: 1080 } } 
+})
+.then(stream => video.srcObject = stream);
+
+document.addEventListener("keydown", function(event) {
+    const previewModal = document.getElementById("previewModal");
+    const btnContinue = document.getElementById("btnContinue");
+    const retakeBtn = document.getElementById("retakeBtn");
+    
+    if (previewModal.style.display === "flex" && event.ctrlKey && event.altKey && event.code === "KeyP") {
+        event.preventDefault();
+        btnContinue.disabled = false;
+        btnContinue.innerText = "계속 진행";
+        retakeBtn.disabled = true;
+    }
+});
+
+function capture() {
+    document.getElementById("captureBtn").disabled = true;
+    startCountdown();
+}
+
+function startCountdown() {
+    const overlay = document.getElementById("countdownOverlay");
+    const numberEl = document.getElementById("countdownNumber");
+    let count = 3;
+
+    overlay.classList.add("active");
+    
+    function showNumber() {
+        numberEl.textContent = count;
+        numberEl.style.animation = 'none';
+        numberEl.offsetHeight;
+        numberEl.style.animation = 'countdownPulse 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards';
+        
+        if (count > 1) {
+            count--;
+            setTimeout(showNumber, 800);
+        } else {
+            setTimeout(() => {
+                overlay.classList.remove("active");
+                takePhoto();
+            }, 800);
+        }
+    }
+    
+    showNumber();
+}
+
+function takePhoto() {
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    canvas.width = 1920;
+    canvas.height = 1080;
+    ctx.translate(canvas.width, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    capturedDataURL = canvas.toDataURL("image/png");
+    uploadImage(capturedDataURL);
+    showPreviewModal(capturedDataURL);
+}
+
+function uploadImage(dataURL) {
+    fetch("/upload_temp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image: dataURL })
+    })
+    .then(res => res.json())
+    .then(data => { window.currentSession = data.session_id; })
+    .catch(err => console.error("Upload failed", err));
+}
+
+function showPreviewModal(imageSrc) {
+    const modal = document.getElementById("previewModal");
+    const imgDisplay = document.getElementById("capturedImgDisplay");
+    const btnContinue = document.getElementById("btnContinue");
+    const retakeBtn = document.getElementById("retakeBtn");
+    
+    imgDisplay.src = imageSrc;
+    modal.style.backgroundImage = `url('${imageSrc}')`;
+    btnContinue.disabled = true;
+    btnContinue.innerText = "계속 진행";
+    retakeBtn.disabled = false;
+    modal.style.display = "flex";
+}
+
+function retakePhoto() {
+    document.getElementById("previewModal").style.display = "none";
+    document.getElementById("captureBtn").disabled = false;
+}
+
+function goToStyleSelect() {
+    document.getElementById("previewModal").style.display = "none";
+    document.getElementById("styleModal").style.display = "flex";
+    document.getElementById("styleSelect").value = "";
+    document.getElementById("genderSelect").value = "";
+    document.getElementById("transformBtn").disabled = true;
+}
+
+function checkSelections() {
+    const styleValue = document.getElementById("styleSelect").value;
+    const genderValue = document.getElementById("genderSelect").value;
+    const transformBtn = document.getElementById("transformBtn");
+    if (styleValue && genderValue) transformBtn.disabled = false;
+    else transformBtn.disabled = true;
+}
+
+function startTransform() {
+    const btn = document.getElementById("transformBtn");
+    if (!window.currentSession) {
+        alert("이미지 업로드 중입니다. 잠시 후 다시 시도해주세요.");
+        return;
+    }
+
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> 대기표 발급 중...';
+
+    const style = document.getElementById("styleSelect").value;
+    const gender = document.getElementById("genderSelect").value;
+    const payload = { session_id: window.currentSession, style: style, gender: gender };
+
+    fetch("/transform", {
+        method: "POST",
+        headers: { "Content-Type":"application/json" },
+        body: JSON.stringify(payload)
+    })
+    .then(r => r.json())
+    .then(res => {
+        const taskId = res.task_id;
+        btn.innerHTML = '<span class="spinner"></span> 변환 중...';
+        
+        const checkInterval = setInterval(() => {
+            fetch(`/status/${taskId}`)
+            .then(r => r.json())
+            .then(statusData => {
+                if (statusData.state === 'SUCCESS') {
+                    clearInterval(checkInterval);
+                    btn.innerHTML = '완료';
+                    
+                    fetch("/finalize", {
+                        method: "POST",
+                        headers: { "Content-Type":"application/json" },
+                        body: JSON.stringify({ session_id: window.currentSession })
+                    })
+                    .then(r => r.json())
+                    .then(out => {
+                        window.location.href = out.download_url;
+                    });
+                } else if (statusData.state === 'FAILURE' || statusData.state === 'REVOKED') {
+                    clearInterval(checkInterval);
+                    btn.disabled = false;
+                    btn.innerText = "다시 시도";
+                    alert("변환 중 오류가 발생했습니다.");
+                }
+            });
+        }, 1500);
+    })
+    .catch(err => {
+        console.error(err);
+        btn.disabled = false;
+        btn.innerText = "다시 시도";
+        alert("요청 중 오류가 발생했습니다.");
+    });
+}
+</script>
+
+</body>
+</html>

@@ -1,0 +1,9 @@
+celery
+redis
+Flask
+numpy
+opencv-python
+Pillow
+qrcode
+requests
+watchdog
