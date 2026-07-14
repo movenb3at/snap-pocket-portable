@@ -27,7 +27,7 @@ class ColorFormatter(logging.Formatter):
 
     def format(self, record):
         log_color = self.COLORS.get(record.levelno, self.RESET)
-        format_str = f"{log_color}[%(asctime)s][%(levelname)s|%(filename)s:%(lineno)s] --- %(message)s{self.RESET}"
+        format_str = f"{log_color}[%(asctime)s] [%(levelname)s | %(filename)s:%(lineno)s] --- %(message)s{self.RESET}"
         formatter = logging.Formatter(format_str)
         return formatter.format(record)
 
