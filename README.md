@@ -94,7 +94,7 @@ main/
 
 ## Installation & Setup
 
-### 1. 사전 다운로드 및 Stable Diffusion WebUI 실행
+### 1. Prerequisite Downloads and Running Stable Diffusion WebUI
 [Download Python 3.10.6 here.](https://www.python.org/downloads/release/python-3106/)
 
 [Download GIT-Portable edition here.](https://git-scm.com/install/windows)
