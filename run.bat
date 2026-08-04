@@ -1,5 +1,6 @@
 @echo off
 title SnapPocket Web Server
+cd /d "%~dp0"
 
 set PYTHON=..\python\python.exe
 set REDIS=..\redis\redis-server.exe
@@ -51,6 +52,9 @@ start "Flask Server" cmd /k "%PYTHON% app.py"
 timeout /t 3 >nul
 
 echo Starting Cloudflare Tunnel...
-"%CLOUDFLARED%" tunnel --url http://localhost:5000/main_page
-
-pause
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0start_tunnel.ps1" -Cloudflared "%~dp0%CLOUDFLARED%"
+if errorlevel 1 (
+    echo Failed to start the Cloudflare Tunnel.
+    pause
+    exit /b 1
+)
