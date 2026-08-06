@@ -16,7 +16,7 @@ SnapPocket is a style photobooth system that **automatically processes** camera 
 - AI style transformation based on Stable Diffusion
 - Optional branded photo frames with ten color presets and a live preview
 - Instant attachment downloads through QR codes
-- Real-time monitoring of shooting records on the admin page
+- Password-protected monitoring of shooting records on the admin page
 - Automated startup for Redis, Celery, Flask, and a Cloudflare Quick Tunnel
 - Optimized for festivals, events, weddings, brand promotions, and more
 
@@ -26,23 +26,28 @@ SnapPocket is a style photobooth system that **automatically processes** camera 
 
 | Feature | Description |
 | --- | --- |
-| Camera Shooting Web Page | User Interface (UI) based shooting |
+| Camera Shooting Web Page | Browser-based capture with stale-upload protection after a retake |
 | AI Image Style Transformation | Stable Diffusion + img2img |
 | Photo Framing | Optional `SNAP POCKET` frame with five solid and five two-tone color presets |
 | QR Download | QR codes point directly to an attachment response optimized for mobile downloads |
-| Admin System | Real-time result listing with a full-image viewer for original and transformed photos |
+| Admin System | Server-side session authentication, taller 4:3 previews, and a full-image viewer for original and transformed photos |
 | LAN & Public Access | Supports same-network access and an automatically managed Cloudflare Quick Tunnel |
 | Folder Monitoring | Real-time reflection of image generation (watchdog) |
-| Portable Job Processing | Starts the bundled Redis server and a Celery worker without requiring Memurai |
+| Portable Job Processing | Starts bundled Redis and a solo Celery worker that queues independent client tasks and processes GPU work sequentially |
+| Explicit Failure Handling | Reports upload, queue, Stable Diffusion, and finalization failures instead of silently returning the original photo |
 
 ---
 
 ## System Architecture
 
 ```text
-[Camera UI] → [Flask Server] → [Stable Diffusion API]
-     ↓                                ↓
-[QR Generation & Sharing] → [Save Transformed Results] → [Admin Dashboard]
+[Camera Clients] → [Flask API] → [Celery Queue / Bundled Redis] → [Stable Diffusion API]
+       │                  │                       │                       │
+[Retake-safe Upload]  [Status Polling] ← [Task State] ← [Generated Preview]
+       │                  │
+       └────────────→ [Finalize PNG + QR] → [Download Page]
+                              │
+                   [Protected Admin Dashboard]
 ```
 
 ## Tech Stack
@@ -137,6 +142,15 @@ run.bat
 
 The script checks the bundled Python environment, installs missing requirements, and starts the bundled Redis server, Celery worker, Flask server, and Cloudflare Quick Tunnel. Keep the opened service windows running during a session.
 
+If `SNAP_POCKET_ADMIN_PASSWORD` is not already set, `run.bat` generates a temporary administrator password and prints it once in the launcher console. To use a fixed password for the current Command Prompt session, set it before launching:
+
+```bat
+set SNAP_POCKET_ADMIN_PASSWORD=choose-a-strong-password
+run.bat
+```
+
+`run.bat` also generates `SNAP_POCKET_SECRET_KEY` when it is not already defined. The key signs Flask administrator sessions and is regenerated for a new launcher session unless you provide a fixed value.
+
 Web Access:
 
 ```text
@@ -161,25 +175,37 @@ https://<generated-address>.trycloudflare.com/main_page
 
 Keep the tunnel process running. When it stops, the helper removes `tunnel_url.txt` so an expired address is not reused.
 
+Use the Cloudflare HTTPS address for camera clients because browser camera APIs may be unavailable on a plain HTTP LAN origin. **Back to Start** uses the relative path `/main_page`, preserving whichever origin opened the download page. Pages opened through an older Quick Tunnel address cannot discover a new random address after a restart, so keep one tunnel running throughout an event or use a named tunnel for a stable origin.
+
 ---
 
 ## Usage Flow
 
 User:
 
-1. Allow camera permissions on the web page
-2. Click the capture button
+1. Open the Cloudflare HTTPS camera page and allow camera access
+2. Click the capture button. A retake cancels the previous upload and ignores any stale response
 3. Select a style and optionally enable a frame and one of ten color presets
-4. Run the AI transformation and frame composition
+4. Run the AI transformation and frame composition. Queue wait time is excluded, and the 10-minute limit starts when the Celery worker begins the Stable Diffusion task; a timeout or backend failure is shown as an error instead of silently returning the original photo.
 5. Scan the QR code to download the finished PNG attachment on a mobile phone
-6. Use **Back to Start** to return to the host PC's LAN camera URL
+6. Use **Back to Start** to open `/main_page` on the same origin as the current download page
 
 Admin:
 
-1. Access /admin
+1. Access `/admin` and enter the password printed by `run.bat`, or the value supplied through `SNAP_POCKET_ADMIN_PASSWORD`
 2. Auto-sort newly generated images
 3. Select a thumbnail to open the original or result image in the full-image viewer
 4. Compare original + result images
+
+Administrator authentication is verified by Flask. The admin list and original `raw.png` images are unavailable without a valid session; public result downloads continue to work through their QR links.
+
+### Reliability and Multi-device Behavior
+
+- Every browser keeps its own capture approval, upload session, and Celery task ID. One device cannot approve or overwrite another device's capture.
+- The default `--pool=solo` worker processes AI transformations one at a time for GPU stability while additional tasks wait in Redis.
+- Queue time in `PENDING` does not consume the timeout. The 10-minute limit starts when the worker reports `STARTED`.
+- Stable Diffusion timeouts, invalid responses, queue failures, and missing result files are displayed as errors instead of being replaced with the original image.
+- Retaking a photo aborts the previous upload and clears the old session before a new capture can continue.
 
 ---
 
@@ -199,6 +225,7 @@ Admin:
 - [26/07/11] Project development started
 - [26/07/12] Project development completed
 - [26/08/04] Added configurable photo frames, orientation-aware collages, direct QR downloads, full-image admin previews, local fonts, and automatic Cloudflare Quick Tunnel URL management
+- [26/08/06] Added server-side administrator sessions, explicit transform failure handling, retake race protection, queue-aware 10-minute limits, taller admin previews, and same-origin **Back to Start** navigation
 ---
 
 ## Future Vision
