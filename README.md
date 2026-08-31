@@ -15,8 +15,9 @@ SnapPocket is a style photobooth system that **automatically processes** camera 
 
 - AI style transformation based on Stable Diffusion
 - Optional branded photo frames with ten color presets and a live preview
+- Per-device coin balances with prepayment, administrator locks, and remote balance controls
 - Instant attachment downloads through QR codes
-- Password-protected monitoring of shooting records on the admin page
+- Password-protected monitoring of devices, captures, previews, and finalized images on the admin page
 - Automated startup for Redis, Celery, Flask, and a Cloudflare Quick Tunnel
 - Optimized for festivals, events, weddings, brand promotions, and more
 
@@ -26,11 +27,12 @@ SnapPocket is a style photobooth system that **automatically processes** camera 
 
 | Feature | Description |
 | --- | --- |
-| Camera Shooting Web Page | Browser-based capture with stale-upload protection after a retake |
+| Camera Shooting Web Page | Waits for camera metadata, preserves the camera's full aspect ratio without cropping or stretching, and limits high-resolution captures to 2,073,600 pixels without upscaling lower-resolution cameras |
 | AI Image Style Transformation | Stable Diffusion + img2img |
-| Photo Framing | Optional `SNAP POCKET` frame with five solid and five two-tone color presets |
+| Photo Framing | Optional `SNAP POCKET` frame with ten color presets and framed original/result comparison or result-only output |
+| Per-device Coin Control | Accepts prepayment from the camera or download page, consumes one coin only when a capture continues to style selection, and keeps retakes free |
 | QR Download | QR codes point directly to an attachment response optimized for mobile downloads |
-| Admin System | Server-side session authentication, taller 4:3 previews, and a full-image viewer for original and transformed photos |
+| Admin System | Shows each device's first-seen time, balance, and lock state; provides remote coin controls; and replaces an intermediate transform preview with the finalized result automatically |
 | LAN & Public Access | Supports same-network access and an automatically managed Cloudflare Quick Tunnel |
 | Folder Monitoring | Real-time reflection of image generation (watchdog) |
 | Portable Job Processing | Starts bundled Redis and a solo Celery worker that queues independent client tasks and processes GPU work sequentially |
@@ -43,11 +45,13 @@ SnapPocket is a style photobooth system that **automatically processes** camera 
 ```text
 [Camera Clients] → [Flask API] → [Celery Queue / Bundled Redis] → [Stable Diffusion API]
        │                  │                       │                       │
-[Retake-safe Upload]  [Status Polling] ← [Task State] ← [Generated Preview]
+[Browser UUID]      [In-memory Coin State]        │              [Generated Preview]
+       │                  │                       │                       │
+[Retake-safe Upload]  [Status Polling] ← [Task State] ←──────────────────┘
        │                  │
        └────────────→ [Finalize PNG + QR] → [Download Page]
                               │
-                   [Protected Admin Dashboard]
+          [Protected Admin: Devices, Coins, Preview → Final Result]
 ```
 
 ## Tech Stack
@@ -179,33 +183,63 @@ Use the Cloudflare HTTPS address for camera clients because browser camera APIs 
 
 ---
 
+## Client Camera and Coin Setup
+
+- Use a modern browser with camera and `localStorage` support and a browser-compatible webcam of any orientation or resolution.
+- SnapPocket waits until the browser reports the camera's actual dimensions before enabling capture. It preserves the complete source frame without cropping, padding, or stretching.
+- Captures at or below 2,073,600 pixels keep their native resolution. Larger captures are reduced proportionally to that pixel limit instead of being forced into a 16:9 shape.
+- Press `Ctrl+Alt+P` on either the camera page or the download page whenever a coin is inserted. Coins may be registered before capture and accumulate for that browser device.
+- The photo confirmation dialog shows the current balance. **Continue** consumes one coin; **Retake** is free and removes the discarded capture's temporary session folder.
+- Devices are locked by default, allowing keyboard coin input only. An administrator can unlock a device from `/admin` to expose an on-screen coin-add button before capture begins.
+
+---
+
 ## Usage Flow
 
 User:
 
-1. Open the Cloudflare HTTPS camera page and allow camera access
-2. Click the capture button. A retake cancels the previous upload and ignores any stale response
-3. Select a style and optionally enable a frame and one of ten color presets
-4. Run the AI transformation and frame composition. Queue wait time is excluded, and the 10-minute limit starts when the Celery worker begins the Stable Diffusion task; a timeout or backend failure is shown as an error instead of silently returning the original photo.
-5. Scan the QR code to download the finished PNG attachment on a mobile phone
-6. Use **Back to Start** to open `/main_page` on the same origin as the current download page
+1. Open the Cloudflare HTTPS camera page, allow camera access, and register one or more coins with `Ctrl+Alt+P` at any time on the camera or download page
+2. Wait for camera metadata, then capture a photo. The preview uses the camera's actual aspect ratio and the mobile confirmation dialog remains scrollable
+3. Review the remaining coin count. **Retake** is free and deletes the discarded temporary session; **Continue** atomically consumes one coin
+4. Select a style and gender, then enable only the available ADetailer, frame, color, and result-only options
+5. Run the AI transformation and frame composition. Queue wait time is excluded, and the 10-minute limit starts when the Celery worker begins the Stable Diffusion task; a timeout or backend failure is shown as an error instead of silently returning the original photo
+6. Scan the QR code to download the finished PNG attachment on a mobile phone
+7. Use **Back to Start** to open `/main_page` on the same origin as the current download page
+
+### Frame Output Modes
+
+| Frame | Style | Result only | Final PNG |
+| --- | --- | --- | --- |
+| Off | No transform | Not available | Original image without a SnapPocket frame |
+| Off | AI transform | Not available | AI result without a SnapPocket frame |
+| On | No transform | Not available | Framed original image |
+| On | AI transform | Off | Framed original + AI result comparison |
+| On | AI transform | On | Framed AI result only |
+
+ADetailer is hidden when the selected style does not support it. **Result only** appears only when an AI transform style and a frame are both enabled. The transform button remains visible while disabled until the required style and gender selections are complete.
 
 Admin:
 
 1. Access `/admin` and enter the password printed by `run.bat`, or the value supplied through `SNAP_POCKET_ADMIN_PASSWORD`
-2. Auto-sort newly generated images
-3. Select a thumbnail to open the original or result image in the full-image viewer
-4. Compare original + result images
+2. Identify each connected browser by its UUID and first-seen timestamp, then review its balance and outline lock indicator
+3. Enter the administrator password when locking or unlocking a device. Unlocking exposes that device's on-screen coin-add button; locking it again returns the device to keyboard-only coin input
+4. Add or subtract one coin remotely. The affected camera or download page shows a green add notification or red subtract notification with the remaining balance
+5. Review automatically sorted captures and the recorded style, gender, ADetailer, frame color, and frame output mode. Frame state is displayed as `미사용`, `사용/단일출력`, or `사용/복수출력`
+6. Select a thumbnail to open the full image. While processing, the card is labeled `변환 미리보기`; after finalization it automatically changes to `Result` and reloads the final framed PNG without a page refresh
 
 Administrator authentication is verified by Flask. The admin list and original `raw.png` images are unavailable without a valid session; public result downloads continue to work through their QR links.
 
 ### Reliability and Multi-device Behavior
 
 - Every browser keeps its own capture approval, upload session, and Celery task ID. One device cannot approve or overwrite another device's capture.
+- Each browser origin stores a persistent UUID in `localStorage`, so closing and reopening the window on the same origin keeps the device identity. If a Cloudflare Quick Tunnel restarts with a different hostname, the new origin may create a new device identity.
+- Coin balances, lock states, first-seen timestamps, and remote-notification history live only in the Flask server's memory. Restarting the server resets them to an empty state; a returning browser is recreated with zero coins and a locked state.
+- One Flask server process can serve multiple independent devices. Coin state is not shared across multiple Flask server processes, so this in-memory design must not be scaled with separate web workers without adding a shared state store.
+- Coin consumption and administrator balance changes use the same server lock, preventing simultaneous operations from spending the same coin or producing a negative balance.
 - The default `--pool=solo` worker processes AI transformations one at a time for GPU stability while additional tasks wait in Redis.
 - Queue time in `PENDING` does not consume the timeout. The 10-minute limit starts when the worker reports `STARTED`.
 - Stable Diffusion timeouts, invalid responses, queue failures, and missing result files are displayed as errors instead of being replaced with the original image.
-- Retaking a photo aborts the previous upload and clears the old session before a new capture can continue.
+- Retaking a photo aborts the previous upload, ignores late responses, and requests deletion of the discarded session's `temp` folder.
 
 ---
 
@@ -226,6 +260,7 @@ Administrator authentication is verified by Flask. The admin list and original `
 - [26/07/12] Project development completed
 - [26/08/04] Added configurable photo frames, orientation-aware collages, direct QR downloads, full-image admin previews, local fonts, and automatic Cloudflare Quick Tunnel URL management
 - [26/08/06] Added server-side administrator sessions, explicit transform failure handling, retake race protection, queue-aware 10-minute limits, taller admin previews, and same-origin **Back to Start** navigation
+- [26/08/31] Added aspect-ratio-safe camera capture, prepayment and per-device in-memory coin balances, administrator device locks and remote coin controls, free retake cleanup, result-only frame output, mobile confirmation scrolling, and automatic admin preview-to-final image refresh
 ---
 
 ## Future Vision
