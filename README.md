@@ -1,4 +1,4 @@
-> P.S. Before using this repository, update `checkpoints.json` and `templates/index.html` to match the Stable Diffusion models installed in the portable bundle. Model names, paths, and visible style options must agree.
+> P.S. Before using this repository, copy `checkpoints.example.json` to the Git-ignored `checkpoints.json`, then update the local file and `templates/index.html` to match the Stable Diffusion models installed in the portable bundle.
 >
 ---
 
@@ -88,7 +88,8 @@ cloudflared/              # Cloudflared
    └─ cloudflared.exe     # Cloudflared executable file
 main/
    ├─ app.py              # Flask backend server and frame composition
-   ├─ checkpoints.json    # Style configuration
+   ├─ checkpoints.example.json # Public style configuration template
+   ├─ checkpoints.json    # Local style configuration (Git-ignored)
    ├─ fonts/              # Pillow watermark font and its OFL license
    ├─ templates/
    │   ├─ index.html      # Main UI
@@ -125,6 +126,14 @@ main/
 [Download the Controlnet model here and place it in the corresponding stable diffusion folder.](https://huggingface.co/lllyasviel/sd-controlnet-canny/blob/main/diffusion_pytorch_model.safetensors)
 
 [Download the Adetailer model here and place it in the corresponding stable diffusion folder.](https://huggingface.co/Bingsu/adetailer/blob/main/face_yolov8m.pt)
+
+Create the private local style configuration from the public template, then enter the real model names and prompts in `checkpoints.json`:
+
+```powershell
+Copy-Item checkpoints.example.json checkpoints.json
+```
+
+Keep `checkpoints.example.json` limited to shareable placeholders and commit style-key changes such as `mosaic_filter` there. The real `checkpoints.json` is intentionally excluded from Git.
 
 Run AUTOMATIC1111:
 ```bat
