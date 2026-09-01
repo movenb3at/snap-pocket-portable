@@ -29,6 +29,7 @@ SnapPocket is a style photobooth system that **automatically processes** camera 
 | --- | --- |
 | Camera Shooting Web Page | Waits for camera metadata, preserves the camera's full aspect ratio without cropping or stretching, and limits high-resolution captures to 2,073,600 pixels without upscaling lower-resolution cameras |
 | AI Image Style Transformation | Stable Diffusion + img2img |
+| YOLO Face Mosaic | Detects every face locally with Ultralytics YOLO and pixelates padded face boxes without calling Stable Diffusion |
 | Photo Framing | Optional `SNAP POCKET` frame with ten color presets and framed original/result comparison or result-only output |
 | Per-device Coin Control | Accepts prepayment from the camera or download page, consumes one coin only when a capture continues to style selection, and keeps retakes free |
 | QR Download | QR codes point directly to an attachment response optimized for mobile downloads |
@@ -43,11 +44,11 @@ SnapPocket is a style photobooth system that **automatically processes** camera 
 ## System Architecture
 
 ```text
-[Camera Clients] → [Flask API] → [Celery Queue / Bundled Redis] → [Stable Diffusion API]
-       │                  │                       │                       │
-[Browser UUID]      [In-memory Coin State]        │              [Generated Preview]
-       │                  │                       │                       │
-[Retake-safe Upload]  [Status Polling] ← [Task State] ←──────────────────┘
+[Camera Clients] → [Flask API] → [Celery Queue / Bundled Redis]
+       │                  │                       ├──→ [Stable Diffusion API] → [AI Preview]
+[Browser UUID]      [In-memory Coin State]        └──→ [Local YOLO + OpenCV] → [Mosaic Preview]
+       │                  │                                         │
+[Retake-safe Upload]  [Status Polling] ← [Task State] ←─────────────┘
        │                  │
        └────────────→ [Finalize PNG + QR] → [Download Page]
                               │
@@ -59,11 +60,11 @@ SnapPocket is a style photobooth system that **automatically processes** camera 
 | Area | Technology |
 | --- | --- |
 | Backend | Python, Flask, Watchdog |
-| AI Engine | Stable Diffusion (API: Automatic1111 img2img) |
+| AI Engine | Stable Diffusion (API: Automatic1111 img2img) and Ultralytics YOLO face detection |
 | Job Processing | Bundled Redis server and Celery worker |
 | QR | qrcode(Python) |
 | UI | HTML / CSS / JavaScript |
-| Image Processing | Pillow (PIL), local DenkiChip font with Arial fallback for watermarks |
+| Image Processing | OpenCV for mosaic pixelation, Pillow (PIL), and a local DenkiChip font with Arial fallback for watermarks |
 | Deployment | Cloudflared (public QR), Local LAN access |
 
 ---
@@ -90,6 +91,8 @@ main/
    ├─ app.py              # Flask backend server and frame composition
    ├─ checkpoints.example.json # Public style configuration template
    ├─ checkpoints.json    # Local style configuration (Git-ignored)
+   ├─ models/
+   │   └─ mosaic/         # Local face_yolov8*.pt weights (Git-ignored)
    ├─ fonts/              # Pillow watermark font and its OFL license
    ├─ templates/
    │   ├─ index.html      # Main UI
@@ -125,7 +128,16 @@ main/
 
 [Download the Controlnet model here and place it in the corresponding stable diffusion folder.](https://huggingface.co/lllyasviel/sd-controlnet-canny/blob/main/diffusion_pytorch_model.safetensors)
 
-[Download the Adetailer model here and place it in the corresponding stable diffusion folder.](https://huggingface.co/Bingsu/adetailer/blob/main/face_yolov8m.pt)
+[Download the portable setup's `face_yolov8m.pt` model here.](https://huggingface.co/Bingsu/adetailer/blob/main/face_yolov8m.pt)
+
+From the `main` directory, place the model in the local mosaic directory:
+
+```powershell
+New-Item -ItemType Directory -Force models\mosaic
+Copy-Item "D:\path\to\face_yolov8m.pt" models\mosaic\
+```
+
+The local mosaic filter and ADetailer load models independently. If you also use ADetailer, keep a compatible copy in the corresponding Stable Diffusion WebUI model directory. Model weights are not distributed with this repository; download and use them under the upstream project's terms.
 
 Create the private local style configuration from the public template, then enter the real model names and prompts in `checkpoints.json`:
 
@@ -134,6 +146,17 @@ Copy-Item checkpoints.example.json checkpoints.json
 ```
 
 Keep `checkpoints.example.json` limited to shareable placeholders and commit style-key changes such as `mosaic_filter` there. The real `checkpoints.json` is intentionally excluded from Git.
+
+Optional `mosaic_filter` keys may be added to the local `checkpoints.json`. When omitted, SnapPocket uses these defaults:
+
+| Key | Default | Accepted range or value |
+| --- | --- | --- |
+| `yolo_confidence` | `0.3` | `0.01` to `1.0` |
+| `yolo_iou` | `0.5` | `0.01` to `1.0` |
+| `yolo_imgsz` | `640` | Integer from `320` to `2048` |
+| `yolo_device` | `cpu` | Any Ultralytics-supported device string |
+| `face_padding_ratio` | `0.12` | `0.0` to `0.5` |
+| `mosaic_scale` | `0.08` | `0.01` to `1.0`; smaller values create larger mosaic blocks |
 
 Run AUTOMATIC1111:
 ```bat
@@ -215,17 +238,24 @@ User:
 6. Scan the QR code to download the finished PNG attachment on a mobile phone
 7. Use **Back to Start** to open `/main_page` on the same origin as the current download page
 
+### YOLO Mosaic Behavior
+
+- Choose **`[필터] 모자이크`** and select a gender because the shared transform form currently requires both fields. Gender does not change the local mosaic result.
+- The filter runs locally through Ultralytics YOLO and OpenCV, does not call Stable Diffusion, and does not expose the ADetailer option.
+- Every detected face bounding box is expanded by the configured padding ratio before the complete region is pixelated.
+- Missing `checkpoints.json`, missing `face_yolov8*.pt` weights, zero detected faces, or PNG encoding failure produces an explicit error. SnapPocket does not return an unprotected original image as a successful mosaic result.
+
 ### Frame Output Modes
 
 | Frame | Style | Result only | Final PNG |
 | --- | --- | --- | --- |
 | Off | No transform | Not available | Original image without a SnapPocket frame |
-| Off | AI transform | Not available | AI result without a SnapPocket frame |
+| Off | Transform or filter | Not available | Transformed result without a SnapPocket frame |
 | On | No transform | Not available | Framed original image |
-| On | AI transform | Off | Framed original + AI result comparison |
-| On | AI transform | On | Framed AI result only |
+| On | Transform or filter | Off | Framed original + transformed result comparison |
+| On | Transform or filter | On | Framed transformed result only |
 
-ADetailer is hidden when the selected style does not support it. **Result only** appears only when an AI transform style and a frame are both enabled. The transform button remains visible while disabled until the required style and gender selections are complete.
+ADetailer is hidden when the selected style does not support it. **Result only** appears only when a transform or filter other than **No transform** and a frame are both enabled. The transform button remains visible while disabled until the required style and gender selections are complete.
 
 Admin:
 
@@ -245,9 +275,10 @@ Administrator authentication is verified by Flask. The admin list and original `
 - Coin balances, lock states, first-seen timestamps, and remote-notification history live only in the Flask server's memory. Restarting the server resets them to an empty state; a returning browser is recreated with zero coins and a locked state.
 - One Flask server process can serve multiple independent devices. Coin state is not shared across multiple Flask server processes, so this in-memory design must not be scaled with separate web workers without adding a shared state store.
 - Coin consumption and administrator balance changes use the same server lock, preventing simultaneous operations from spending the same coin or producing a negative balance.
-- The default `--pool=solo` worker processes AI transformations one at a time for GPU stability while additional tasks wait in Redis.
+- The default `--pool=solo` worker processes transformation tasks one at a time for GPU stability while additional tasks wait in Redis.
 - Queue time in `PENDING` does not consume the timeout. The 10-minute limit starts when the worker reports `STARTED`.
 - Stable Diffusion timeouts, invalid responses, queue failures, and missing result files are displayed as errors instead of being replaced with the original image.
+- Mosaic model loading, face detection, and PNG encoding failures are also reported explicitly instead of returning an unprotected original image.
 - Retaking a photo aborts the previous upload, ignores late responses, and requests deletion of the discarded session's `temp` folder.
 
 ---
@@ -270,6 +301,8 @@ Administrator authentication is verified by Flask. The admin list and original `
 - [26/08/04] Added configurable photo frames, orientation-aware collages, direct QR downloads, full-image admin previews, local fonts, and automatic Cloudflare Quick Tunnel URL management
 - [26/08/06] Added server-side administrator sessions, explicit transform failure handling, retake race protection, queue-aware 10-minute limits, taller admin previews, and same-origin **Back to Start** navigation
 - [26/08/31] Added aspect-ratio-safe camera capture, prepayment and per-device in-memory coin balances, administrator device locks and remote coin controls, free retake cleanup, result-only frame output, mobile confirmation scrolling, and automatic admin preview-to-final image refresh
+- [26/09/01] Added local YOLO face mosaic filtering, Git-ignored `models/mosaic` weights, and a public `checkpoints.example.json` with private local configuration kept in `checkpoints.json`
+
 ---
 
 ## Future Vision
