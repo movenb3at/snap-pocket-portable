@@ -8,6 +8,11 @@ set REDIS=..\redis\redis-server.exe
 set CLOUDFLARED=..\cloudflared\cloudflared.exe
 set REQ_TXT=requirements.txt
 
+REM True: save captures within 1280x720 (portrait: 720x1280), preserving aspect ratio.
+REM The saved original is also reduced. Restart the server and refresh the page after changing.
+set "force_low_res=False"
+echo [Camera] force_low_res=%force_low_res%
+
 if not defined SNAP_POCKET_ADMIN_PASSWORD (
     for /f "delims=" %%P in ('%PYTHON% -c "import secrets; print(secrets.token_urlsafe(12))"') do set "SNAP_POCKET_ADMIN_PASSWORD=%%P"
     if not defined SNAP_POCKET_ADMIN_PASSWORD (
