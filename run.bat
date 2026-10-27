@@ -13,6 +13,14 @@ REM The saved original is also reduced. Restart the server and refresh the page 
 set "force_low_res=True"
 echo [Camera] force_low_res=%force_low_res%
 
+echo Checking Cloudflare Tunnel executable...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0start_tunnel.ps1" -Cloudflared "%~dp0%CLOUDFLARED%" -CheckOnly
+if errorlevel 1 (
+    echo Cloudflare setup is incomplete. No services were started.
+    pause
+    exit /b 1
+)
+
 if not defined SNAP_POCKET_ADMIN_PASSWORD (
     for /f "delims=" %%P in ('%PYTHON% -c "import secrets; print(secrets.token_urlsafe(12))"') do set "SNAP_POCKET_ADMIN_PASSWORD=%%P"
     if not defined SNAP_POCKET_ADMIN_PASSWORD (

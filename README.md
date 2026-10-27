@@ -107,7 +107,7 @@ main/
    ├─ run.bat             # Automated service startup
    ├─ start_tunnel.ps1    # Quick Tunnel URL discovery and cleanup
    ├─ requirements.txt    # Python library requirements
-   └─ tunnel_url.txt      # Runtime-only Cloudflare Quick Tunnel URL
+   └─ tunnel_url.txt      # Runtime-only Cloudflare or LAN fallback base URL
 
 ```
 
@@ -181,7 +181,7 @@ From the `main` directory, run:
 run.bat
 ```
 
-The script checks the bundled Python environment, installs missing requirements, and starts the bundled Redis server, Celery worker, Flask server, and Cloudflare Quick Tunnel. Keep the opened service windows running during a session.
+The script first checks the bundled Cloudflare executable, then checks the bundled Python environment, installs missing requirements, and starts the bundled Redis server, Celery worker, Flask server, and Cloudflare Quick Tunnel. A missing executable or failed version check stops startup before package installation or any services are launched. Keep the opened service windows running during a session.
 
 If `SNAP_POCKET_ADMIN_PASSWORD` is not already set, `run.bat` generates a temporary administrator password and prints it once in the launcher console. To use a fixed password for the current Command Prompt session, set it before launching:
 
@@ -204,9 +204,13 @@ Other devices on the same reachable LAN can use:
 http://<host-ipv4-address>:5000/main_page
 ```
 
-### 3. Public Access via the Automated Cloudflare Quick Tunnel
+### 3. Automatically Managed Cloudflare or LAN Access
 
-No manual URL copy is required. `run.bat` passes the bundled `cloudflared.exe` to `start_tunnel.ps1`. The helper removes any stale URL, starts a tunnel for `http://localhost:5000`, waits up to 30 seconds for the temporary address, and writes it to `tunnel_url.txt` in the UTF-16 format expected by `app.py`.
+No manual URL copy is required. `run.bat` passes the bundled `cloudflared.exe` to `start_tunnel.ps1`. The helper removes any stale URL and starts a tunnel for `http://localhost:5000`. Within a shared 30-second startup limit, it waits for the temporary address and an HTTP 200 response from that address's `/main_page`. Each HTTP check takes at most two seconds and is capped by the remaining startup time. Once confirmed, the helper atomically saves the base URL to `tunnel_url.txt` in the UTF-16 format expected by `app.py`.
+
+If Cloudflare cannot issue an address, exits before becoming ready, or the public camera page remains unreachable within that limit, the helper stops its tunnel process and tries LAN fallback. It first checks that the local Flask camera page responds, then detects the host IPv4 using the same network route as `app.py`. It saves `http://<host-ipv4-address>:5000` to the same file, without `/main_page`. Existing download links and QR codes use that LAN base URL automatically. Redis, Celery, and Flask remain running, and the launcher reports a successful LAN fallback.
+
+The console prints the selected mode, saved base URL, and full camera-page URL. Executable discovery, version-check or process-launch failures, an unavailable local Flask page, and failed LAN IP detection remain errors rather than successful fallbacks.
 
 Append `/main_page` to the displayed address to open the public camera page:
 
@@ -214,7 +218,9 @@ Append `/main_page` to the displayed address to open the public camera page:
 https://<generated-address>.trycloudflare.com/main_page
 ```
 
-Keep the tunnel process running. When it stops, the helper removes `tunnel_url.txt` so an expired address is not reused.
+Keep the tunnel process running in Cloudflare mode. When an established tunnel stops, the helper removes `tunnel_url.txt` so an expired public address is not reused. A successfully saved LAN fallback address is kept after the helper exits and refreshed on the next startup.
+
+Fallback is decided only during startup. There is no ongoing outage monitoring or automatic switch back to Cloudflare; restart `run.bat` to try Cloudflare again after a LAN fallback. LAN access requires clients to reach the host on the same network, and the existing HTTP camera-access requirements below still apply.
 
 Use the Cloudflare HTTPS address for camera clients because browser camera APIs may be unavailable on a plain HTTP LAN origin. **Back to Start** uses the relative path `/main_page`, preserving whichever origin opened the download page. Pages opened through an older Quick Tunnel address cannot discover a new random address after a restart, so keep one tunnel running throughout an event or use a named tunnel for a stable origin.
 
