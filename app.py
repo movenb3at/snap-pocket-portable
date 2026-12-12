@@ -53,6 +53,17 @@ logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
 FORCE_LOW_RES = os.environ.get("force_low_res", "False").strip().lower() == "true"
+SKIP_STABLE_DIFFUSION = os.environ.get("skip_stable_diffusion", "False").strip().lower() == "true"
+LOCAL_ONLY_STYLES = frozenset({
+    "none", "convex_mirror_filter", "concave_mirror_filter",
+    "color_inversion_filter", "mosaic_filter",
+})
+
+
+def _is_style_available(style_key, style_config):
+    if not SKIP_STABLE_DIFFUSION:
+        return True
+    return style_key in LOCAL_ONLY_STYLES and style_config.get("model_name") is None
 
 ADMIN_PASSWORD = os.environ.get("SNAP_POCKET_ADMIN_PASSWORD")
 ADMIN_PASSWORD_WAS_GENERATED = not ADMIN_PASSWORD
@@ -695,7 +706,8 @@ def index():
         "index.html",
         watermark_text=_get_watermark_text(),
         force_low_res=FORCE_LOW_RES,
-        stable_diffusion_styles=sd_styles
+        stable_diffusion_styles=[] if SKIP_STABLE_DIFFUSION else sd_styles,
+        skip_stable_diffusion=SKIP_STABLE_DIFFUSION
     )
 
 # 관리자 로그인
@@ -1330,6 +1342,8 @@ def _run_transform_task(session_id, style_key, gender, adetailer_enabled, overri
 
         cfg = copy.deepcopy(STYLE_CONFIG.get(style_key, {}))
         cfg.update(overrides)
+        if not _is_style_available(style_key, cfg):
+            raise ValueError("Stable Diffusion을 사용하지 않는 모드에서는 선택할 수 없는 스타일입니다.")
         if denoising_strength is not None:
             cfg["denoising_strength"] = denoising_strength
         elif cfg.get("model_name") is not None and "denoising_strength" not in cfg:
@@ -1568,6 +1582,8 @@ def transform():
         style_config = _load_checkpoint_config()["checkpoints"].get(style_key)
         if not isinstance(style_config, dict) or style_key == "distortion_lens_filter":
             raise ValueError("지원하지 않는 스타일입니다.")
+        if not _is_style_available(style_key, {**style_config, **overrides}):
+            raise ValueError("Stable Diffusion을 사용하지 않는 모드에서는 선택할 수 없는 스타일입니다.")
         if style_config.get("model_name") is not None:
             if not isinstance(denoising_level, str) or denoising_level not in DEFAULT_DENOISING_PRESETS:
                 raise ValueError("지원하지 않는 변형도입니다.")

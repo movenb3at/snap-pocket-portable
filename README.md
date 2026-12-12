@@ -183,6 +183,18 @@ run.bat
 
 The script first checks the bundled Cloudflare executable, then checks the bundled Python environment, installs missing requirements, and starts the bundled Redis server, Celery worker, Flask server, and Cloudflare Quick Tunnel. A missing executable or failed version check stops startup before package installation or any services are launched. Keep the opened service windows running during a session.
 
+#### Local-only mode (without Stable Diffusion)
+
+Edit `main/run.bat` before launching:
+
+```bat
+set "skip_stable_diffusion=True"
+```
+
+With this setting, the camera page hides the Stable Diffusion styles (anime, watercolor, and comic) and the Canny edge filter. Original return, convex and concave mirrors, color inversion, and the local YOLO mosaic filter remain available. The server and worker reject requests for the hidden styles as well. Stable Diffusion WebUI, its checkpoints, ControlNet, and ADetailer are not needed in this mode; the local configuration and Python dependencies are still required, and mosaic requires a compatible `face_yolov8*.pt` model. Set `yolo_device` to `cpu` in the mosaic configuration to force CPU inference.
+
+The default is `False`, which retains the normal style menu. Stop the Flask and Celery processes, relaunch `run.bat`, and refresh the camera page after changing the setting.
+
 If `SNAP_POCKET_ADMIN_PASSWORD` is not already set, `run.bat` generates a temporary administrator password and prints it once in the launcher console. To use a fixed password for the current Command Prompt session, set it before launching:
 
 ```bat

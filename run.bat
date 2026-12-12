@@ -13,6 +13,11 @@ REM The saved original is also reduced. Restart the server and refresh the page 
 set "force_low_res=True"
 echo [Camera] force_low_res=%force_low_res%
 
+REM True: run without Stable Diffusion styles or the Canny filter.
+REM Restart all SnapPocket services and refresh the camera page after changing.
+set "skip_stable_diffusion=False"
+echo [AI] skip_stable_diffusion=%skip_stable_diffusion%
+
 echo Checking Cloudflare Tunnel executable...
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0start_tunnel.ps1" -Cloudflared "%~dp0%CLOUDFLARED%" -CheckOnly
 if errorlevel 1 (

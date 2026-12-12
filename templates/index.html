@@ -1438,10 +1438,12 @@
                                 <option value="concave_mirror_filter">[필터] 오목거울</option>
                                 <option value="color_inversion_filter">[필터] 색 반전</option>
                                 <option value="mosaic_filter">[필터] 모자이크</option>
+                                {% if not skip_stable_diffusion %}
                                 <option value="canny_filter">[필터] 윤곽선</option>
                                 <option value="anime" data-stable-diffusion="{{ 'true' if 'anime' in stable_diffusion_styles|default(['anime', 'watercolor', 'comic']) else 'false' }}" data-adetailer-supported="true">[스타일] 애니메이션</option>
                                 <option value="watercolor" data-stable-diffusion="{{ 'true' if 'watercolor' in stable_diffusion_styles|default(['anime', 'watercolor', 'comic']) else 'false' }}" data-adetailer-supported="true">[스타일] 수채화</option>
                                 <option value="comic" data-stable-diffusion="{{ 'true' if 'comic' in stable_diffusion_styles|default(['anime', 'watercolor', 'comic']) else 'false' }}" data-adetailer-supported="true">[스타일] 코믹북</option>
+                                {% endif %}
                             </select>
                         </div>
                         <div class="select-wrapper gender-select-field">
